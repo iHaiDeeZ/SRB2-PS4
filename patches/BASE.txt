@@ -1,0 +1,4 @@
+Upstream SRB2 the PS4 patch applies to (cloned by scripts/clone-srb2.sh):
+url: https://github.com/STJr/SRB2
+tag: SRB2_release_2.2.15
+base: 8701ef4

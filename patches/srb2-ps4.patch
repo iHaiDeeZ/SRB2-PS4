@@ -1,0 +1,1489 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 2cfb56f..a902e43 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -157,6 +157,19 @@ if (UNIX)
+ 	target_compile_definitions(SRB2SDL2 PRIVATE -DUNIXCOMMON)
+ endif()
+ 
++if(PS4)
++	# OpenOrbis targets x86_64-pc-freebsd12, but its C library is musl: keep SRB2 off its
++	# FreeBSD code paths (C only: libc++ needs the target's own macros).
++	target_compile_options(SRB2SDL2 PRIVATE $<$<COMPILE_LANGUAGE:C>:-U__FreeBSD__>)
++	target_compile_definitions(SRB2SDL2 PRIVATE -DSRB2_LITTLE_ENDIAN -DNOMUMBLE -DNOTERMIOS)
++	# The port's PS4 runtime (heap, crash log, ...) and eboot.bin, from the include file given as
++	# CMAKE_PROJECT_SRB2_INCLUDE (scripts/configure-srb2.sh: toolchain/ps4-love-style.cmake).
++	if(COMMAND ps4_add_eboot)
++		target_sources(SRB2SDL2 PRIVATE ${PS4_RUNTIME_SOURCES})
++		ps4_add_eboot(SRB2SDL2)
++	endif()
++endif()
++
+ if (BSD MATCHES "FreeBSD")
+ 	target_compile_definitions(SRB2SDL2 PRIVATE -DFREEBSD)
+ endif()
+diff --git a/src/doomdef.h b/src/doomdef.h
+index 81ab7bb..31e20a9 100644
+--- a/src/doomdef.h
++++ b/src/doomdef.h
+@@ -489,7 +489,7 @@ enum {
+ };
+ 
+ // Name of local directory for config files and savegames
+-#if (defined (__unix__) || defined (UNIXCOMMON)) && !defined (__CYGWIN__) && !defined (__APPLE__)
++#if (defined (__unix__) || defined (UNIXCOMMON)) && !defined (__CYGWIN__) && !defined (__APPLE__) && !defined (__PS4__)
+ #define DEFAULTDIR ".srb2"
+ #else
+ #define DEFAULTDIR "srb2"
+diff --git a/src/g_game.c b/src/g_game.c
+index 1c186ae..e1a7668 100644
+--- a/src/g_game.c
++++ b/src/g_game.c
+@@ -408,7 +408,11 @@ consvar_t cv_turnaxis = CVAR_INIT ("joyaxis_turn", "Z-Axis", CV_SAVE, joyaxis_co
+ consvar_t cv_jumpaxis = CVAR_INIT ("joyaxis_jump", "None", CV_SAVE, joyaxis_cons_t, NULL);
+ consvar_t cv_spinaxis = CVAR_INIT ("joyaxis_spin", "None", CV_SAVE, joyaxis_cons_t, NULL);
+ consvar_t cv_fireaxis = CVAR_INIT ("joyaxis_fire", "Z-Rudder", CV_SAVE, joyaxis_cons_t, NULL);
++#ifdef __PS4__
++consvar_t cv_firenaxis = CVAR_INIT ("joyaxis_firenormal", "Y-Rudder", CV_SAVE, joyaxis_cons_t, NULL);
++#else
+ consvar_t cv_firenaxis = CVAR_INIT ("joyaxis_firenormal", "Z-Axis", CV_SAVE, joyaxis_cons_t, NULL);
++#endif
+ consvar_t cv_deadzone = CVAR_INIT ("joy_deadzone", "0.125", CV_FLOAT|CV_SAVE, zerotoone_cons_t, NULL);
+ consvar_t cv_digitaldeadzone = CVAR_INIT ("joy_digdeadzone", "0.25", CV_FLOAT|CV_SAVE, zerotoone_cons_t, NULL);
+ 
+@@ -419,7 +423,11 @@ consvar_t cv_turnaxis2 = CVAR_INIT ("joyaxis2_turn", "Z-Axis", CV_SAVE, joyaxis_
+ consvar_t cv_jumpaxis2 = CVAR_INIT ("joyaxis2_jump", "None", CV_SAVE, joyaxis_cons_t, NULL);
+ consvar_t cv_spinaxis2 = CVAR_INIT ("joyaxis2_spin", "None", CV_SAVE, joyaxis_cons_t, NULL);
+ consvar_t cv_fireaxis2 = CVAR_INIT ("joyaxis2_fire", "Z-Rudder", CV_SAVE, joyaxis_cons_t, NULL);
++#ifdef __PS4__
++consvar_t cv_firenaxis2 = CVAR_INIT ("joyaxis2_firenormal", "Y-Rudder", CV_SAVE, joyaxis_cons_t, NULL);
++#else
+ consvar_t cv_firenaxis2 = CVAR_INIT ("joyaxis2_firenormal", "Z-Axis", CV_SAVE, joyaxis_cons_t, NULL);
++#endif
+ consvar_t cv_deadzone2 = CVAR_INIT ("joy_deadzone2", "0.125", CV_FLOAT|CV_SAVE, zerotoone_cons_t, NULL);
+ consvar_t cv_digitaldeadzone2 = CVAR_INIT ("joy_digdeadzone2", "0.25", CV_FLOAT|CV_SAVE, zerotoone_cons_t, NULL);
+ 
+diff --git a/src/screen.c b/src/screen.c
+index dc77a9a..a1146a2 100644
+--- a/src/screen.c
++++ b/src/screen.c
+@@ -66,8 +66,13 @@ UINT8 setrenderneeded = 0;
+ static CV_PossibleValue_t scr_depth_cons_t[] = {{8, "8 bits"}, {16, "16 bits"}, {24, "24 bits"}, {32, "32 bits"}, {0, NULL}};
+ 
+ //added : 03-02-98: default screen mode, as loaded/saved in config
++#ifdef __PS4__
++consvar_t cv_scr_width = CVAR_INIT ("scr_width", "960", CV_SAVE, CV_Unsigned, NULL);
++consvar_t cv_scr_height = CVAR_INIT ("scr_height", "540", CV_SAVE, CV_Unsigned, NULL);
++#else
+ consvar_t cv_scr_width = CVAR_INIT ("scr_width", "1280", CV_SAVE, CV_Unsigned, NULL);
+ consvar_t cv_scr_height = CVAR_INIT ("scr_height", "800", CV_SAVE, CV_Unsigned, NULL);
++#endif
+ consvar_t cv_scr_width_w = CVAR_INIT ("scr_width_w", "640", CV_SAVE, CV_Unsigned, NULL);
+ consvar_t cv_scr_height_w = CVAR_INIT ("scr_height_w", "400", CV_SAVE, CV_Unsigned, NULL);
+ consvar_t cv_scr_depth = CVAR_INIT ("scr_depth", "16 bits", CV_SAVE, scr_depth_cons_t, NULL);
+diff --git a/src/sdl/CMakeLists.txt b/src/sdl/CMakeLists.txt
+index 8950846..7c3696d 100644
+--- a/src/sdl/CMakeLists.txt
++++ b/src/sdl/CMakeLists.txt
+@@ -1,17 +1,38 @@
+ # Declare SDL2 interface sources
+ 
+ target_sources(SRB2SDL2 PRIVATE
+-	ogl_sdl.c
+ 	i_threads.c
+ 	i_net.c
+ 	i_system.c
+ 	i_main.c
+-	i_video.c
+ 	dosstr.c
+ 	endtxt.c
+-	hwsym_sdl.c
+ )
+ 
++if(PS4)
++	# No SDL video on PS4: the software renderer is presented through VideoOut.
++	target_sources(SRB2SDL2 PRIVATE
++		ps4/i_video_ps4.c
++		ps4/ps4_video.c
++		ps4/ps4_system.c
++	)
++	# SceVideoOut for ps4_video.c, the dialogs for ps4_system.c's error box, SceNet for libc's
++	# resolver; the rest are the PacBrew static libraries' own dependencies (SDL2_mixer's codecs,
++	# libmodplug's libc++, libcurl's mbedtls).
++	target_link_libraries(SRB2SDL2 PRIVATE
++		SceVideoOut SceMsgDialog SceCommonDialog SceNet
++		vorbisfile vorbis modplug mpg123 opusfile opus FLAC ogg samplerate
++		mbedtls mbedx509 mbedcrypto z
++		c++
++	)
++else()
++	target_sources(SRB2SDL2 PRIVATE
++		ogl_sdl.c
++		i_video.c
++		hwsym_sdl.c
++	)
++endif()
++
+ # Compatibility flag with later versions of GCC
+ # We should really fix our code to not need this
+ if (NOT SRB2_CONFIG_FORCE_NO_MS_BITFIELDS)
+diff --git a/src/sdl/i_main.c b/src/sdl/i_main.c
+index b2177e5..45d7a74 100644
+--- a/src/sdl/i_main.c
++++ b/src/sdl/i_main.c
+@@ -50,6 +50,10 @@
+ extern int SDL_main(int argc, char *argv[]);
+ #endif
+ 
++#ifdef __PS4__
++#include "ps4/ps4_system.h"
++#endif
++
+ #ifdef LOGMESSAGES
+ FILE *logstream = NULL;
+ char logfilename[1024];
+@@ -178,6 +182,10 @@ int main(int argc, char **argv)
+ 	myargc = argc;
+ 	myargv = argv; /// \todo pull out path to exe from this string
+ 
++#ifdef __PS4__
++	PS4_Startup();
++#endif
++
+ #ifdef HAVE_TTF
+ #ifdef _WIN32
+ 	I_StartupTTF(FONTPOINTSIZE, SDL_INIT_VIDEO|SDL_INIT_AUDIO, SDL_SWSURFACE);
+diff --git a/src/sdl/i_system.c b/src/sdl/i_system.c
+index b2396e2..0cabd6b 100644
+--- a/src/sdl/i_system.c
++++ b/src/sdl/i_system.c
+@@ -79,7 +79,7 @@ typedef LPVOID (WINAPI *p_MapViewOfFile) (HANDLE, DWORD, DWORD, DWORD, SIZE_T);
+ #define HAVE_SDLCPUINFO
+ 
+ #if defined (__unix__) || defined(__APPLE__) || defined (UNIXCOMMON)
+-#if defined (__linux__) || defined (__HAIKU__)
++#if defined (__linux__) || defined (__HAIKU__) || defined (__PS4__)
+ #include <sys/statvfs.h>
+ #else
+ #include <sys/statvfs.h>
+@@ -110,11 +110,16 @@ typedef LPVOID (WINAPI *p_MapViewOfFile) (HANDLE, DWORD, DWORD, DWORD, SIZE_T);
+ #if defined (__unix__) || (defined (UNIXCOMMON) && !defined (__APPLE__))
+ #include <errno.h>
+ #include <sys/wait.h>
+-#ifndef __HAIKU__ // haiku's crash dialog is just objectively better
++#if !defined (__HAIKU__) && !defined (__PS4__) // haiku's crash dialog is just objectively better; no fork() on PS4
+ #define NEWSIGNALHANDLER
+ #endif
+ #endif
+ 
++#ifdef __PS4__
++// No SDL message boxes without SDL video: PS4 system dialog instead (sdl/ps4/ps4_system.c).
++#define SDL_ShowSimpleMessageBox(flags, title, message, window) PS4_ShowError(title, message)
++#endif
++
+ #ifndef NOMUMBLE
+ #ifdef __linux__ // need -lrt
+ #include <sys/mman.h>
+@@ -136,6 +141,10 @@ typedef LPVOID (WINAPI *p_MapViewOfFile) (HANDLE, DWORD, DWORD, DWORD, SIZE_T);
+ #define O_BINARY 0
+ #endif
+ 
++#ifdef __PS4__
++#include "ps4/ps4_system.h"
++#endif
++
+ #ifdef __APPLE__
+ #include "macosx/mac_resources.h"
+ #endif
+@@ -445,7 +454,7 @@ static void I_ReportSignal(int num, int coredumped)
+ #endif
+ }
+ 
+-#ifndef NEWSIGNALHANDLER
++#if !defined (NEWSIGNALHANDLER) && !defined (__PS4__)
+ FUNCNORETURN static ATTRNORETURN void signal_handler(INT32 num)
+ {
+ 	D_QuitNetGame(); // Fix server freezes
+@@ -818,7 +827,8 @@ static void I_RegisterSignals (void)
+ 
+ 	// If these defines don't exist,
+ 	// then compilation would have failed above us...
+-#ifndef NEWSIGNALHANDLER
++	// (PS4: the port's crash handler, port/ps4_crashlog.cpp, keeps these and writes crash.log)
++#if !defined (NEWSIGNALHANDLER) && !defined (__PS4__)
+ 	signal(SIGILL , signal_handler);
+ 	signal(SIGSEGV , signal_handler);
+ 	signal(SIGABRT , signal_handler);
+@@ -877,6 +887,10 @@ void I_OutputMsg(const char *fmt, ...)
+ 	OutputDebugStringA(txt);
+ #endif
+ 
++#ifdef __PS4__
++	PS4_Log(txt);
++#endif
++
+ 	len = strlen(txt);
+ 
+ #ifdef LOGMESSAGES
+@@ -3143,6 +3157,13 @@ size_t I_GetFreeMem(size_t *total)
+ 	if (total)
+ 		*total = 32 << 20;
+ 	return 32 << 20;
++#elif defined (__PS4__)
++	/* The port's dlmalloc heap (port/ps4_runtime.cpp) */
++	extern size_t ps4rt_heap_size(void);
++	const size_t heap = ps4rt_heap_size();
++	if (total)
++		*total = heap;
++	return heap;
+ #elif defined (_WIN32)
+ 	MEMORYSTATUS info;
+ 
+diff --git a/src/sdl/ps4/i_video_ps4.c b/src/sdl/ps4/i_video_ps4.c
+new file mode 100644
+index 0000000..f25087b
+--- /dev/null
++++ b/src/sdl/ps4/i_video_ps4.c
+@@ -0,0 +1,662 @@
++// SONIC ROBO BLAST 2 - PS4 port
++//-----------------------------------------------------------------------------
++// Copyright (C) 1993-1996 by id Software, Inc.
++// Copyright (C) 1998-2000 by DooM Legacy Team.
++// Copyright (C) 2014-2023 by Sonic Team Junior.
++//
++// This program is free software distributed under the
++// terms of the GNU General Public License, version 2.
++// See the 'LICENSE' file for more details.
++//-----------------------------------------------------------------------------
++/// \file  i_video_ps4.c
++/// \brief PS4 replacement for sdl/i_video.c
++///
++/// SDL's PS4 video driver needs Piglet's runtime shader compiler, which retail consoles don't
++/// have, so there is no SDL window here: the software renderer's frame goes straight to
++/// VideoOut (ps4_video.c). SDL is still used for the controllers (its PS4 joystick driver
++/// reads ScePad and handles hotplugging) and for the event queue.
++
++#include <stdlib.h>
++#include <string.h>
++
++#include "SDL.h"
++
++#include "../../doomdef.h"
++#include "../../doomstat.h"
++#include "../../i_system.h"
++#include "../../v_video.h"
++#include "../../m_argv.h"
++#include "../../m_menu.h"
++#include "../../d_main.h"
++#include "../../s_sound.h"
++#include "../../i_joy.h"
++#include "../../st_stuff.h"
++#include "../../hu_stuff.h"
++#include "../../g_game.h"
++#include "../../i_video.h"
++#include "../../console.h"
++#include "../../command.h"
++#include "../../r_main.h"
++#include "../../lua_script.h"
++#include "../../lua_libs.h"
++#include "../../lua_hook.h"
++#include "../sdlmain.h"
++#include "ps4_video.h"
++
++rendermode_t rendermode = render_soft;
++rendermode_t chosenrendermode = render_none; // set by command line arguments
++
++// synchronize page flipping with screen refresh
++consvar_t cv_vidwait = CVAR_INIT ("vid_wait", "On", CV_SAVE, CV_OnOff, NULL);
++
++UINT8 graphics_started = 0; // Is used in console.c and screen.c
++
++// To disable fullscreen at startup; is set in VID_PrepareModeList
++boolean allow_fullscreen = false;
++
++// i_system.c parents its message boxes to this
++SDL_Window *window = NULL;
++
++// The render resolutions offered. Each is scaled up (square pixels) to the console's output.
++static const INT32 vidModes[][2] =
++{
++	{1920,1080},
++	{1600, 900},
++	{1280, 800},
++	{1280, 720},
++	{1024, 576},
++	{ 960, 600},
++	{ 960, 540},
++	{ 800, 450},
++	{ 640, 400},
++	{ 640, 360},
++	{ 320, 200},
++};
++#define NUMVIDMODES ((INT32)(sizeof vidModes / sizeof vidModes[0]))
++
++static char vidModeName[NUMVIDMODES][16];
++static const char *fallback_resolution_name = "Fallback";
++
++static UINT32 localPalette[256];
++
++//
++// Controllers
++//
++// SRB2's default bindings and menu keys use XInput button numbers (A B X Y LB RB Back Start
++// LS RS); SDL's PS4 joystick driver numbers the DualShock 4 like SDL's game controller layout.
++// The D-pad also comes through as hat 0, which i_system.c reads.
++static const INT32 ps4ButtonToSRB2[] =
++{
++	0,  // Cross     -> A     (jump, menu confirm)
++	1,  // Circle    -> B     (custom 1, menu back)
++	2,  // Square    -> X     (spin)
++	3,  // Triangle  -> Y     (custom 2)
++	7,  // Options   -> Start (pause menu)
++	-1, // (guide)
++	6,  // Touchpad  -> Back
++	8,  // L3        -> left stick
++	9,  // R3        -> right stick
++	4,  // L1        -> LB    (camera toggle)
++	5,  // R1        -> RB    (center view)
++	-1, // D-pad up    (hat)
++	-1, // D-pad down  (hat)
++	-1, // D-pad left  (hat)
++	-1, // D-pad right (hat)
++	10, // L2 click
++	11, // R2 click
++};
++#define NUMPS4BUTTONS ((INT32)(sizeof ps4ButtonToSRB2 / sizeof ps4ButtonToSRB2[0]))
++
++static INT32 SDLJoyAxis(const Sint16 axis, evtype_t which)
++{
++	// -32768 to 32767
++	INT32 raxis = axis/32;
++	const boolean gamepadstyle = (which == ev_joystick) ? Joystick.bGamepadStyle : Joystick2.bGamepadStyle;
++	const INT32 scale = (which == ev_joystick) ? JoyInfo.scale : JoyInfo2.scale;
++
++	if (gamepadstyle)
++	{
++		// gamepad control type, on or off, live or die
++		if (raxis < -(JOYAXISRANGE/2))
++			raxis = -1;
++		else if (raxis > (JOYAXISRANGE/2))
++			raxis = 1;
++		else
++			raxis = 0;
++	}
++	else
++		raxis = scale!=1?((raxis/scale)*scale):raxis;
++	return raxis;
++}
++
++static void Impl_HandleJoystickAxisEvent(SDL_JoyAxisEvent evt)
++{
++	event_t event;
++	SDL_JoystickID joyid[2];
++
++	// Determine the Joystick IDs for each current open joystick
++	joyid[0] = SDL_JoystickInstanceID(JoyInfo.dev);
++	joyid[1] = SDL_JoystickInstanceID(JoyInfo2.dev);
++
++	evt.axis++;
++	event.key = event.x = event.y = INT32_MAX;
++	event.repeated = false;
++
++	if (evt.which == joyid[0])
++		event.type = ev_joystick;
++	else if (evt.which == joyid[1])
++		event.type = ev_joystick2;
++	else
++		return;
++	//axis
++	if (evt.axis > JOYAXISSET*2)
++		return;
++	//value
++	if (evt.axis%2)
++	{
++		event.key = evt.axis / 2;
++		event.x = SDLJoyAxis(evt.value, event.type);
++	}
++	else
++	{
++		evt.axis--;
++		event.key = evt.axis / 2;
++		event.y = SDLJoyAxis(evt.value, event.type);
++	}
++	D_PostEvent(&event);
++}
++
++static void Impl_HandleJoystickButtonEvent(SDL_JoyButtonEvent evt, Uint32 type)
++{
++	event_t event;
++	SDL_JoystickID joyid[2];
++	INT32 button;
++
++	// Determine the Joystick IDs for each current open joystick
++	joyid[0] = SDL_JoystickInstanceID(JoyInfo.dev);
++	joyid[1] = SDL_JoystickInstanceID(JoyInfo2.dev);
++
++	if (evt.which == joyid[0])
++		event.key = KEY_JOY1;
++	else if (evt.which == joyid[1])
++		event.key = KEY_2JOY1;
++	else
++		return;
++
++	if (type == SDL_JOYBUTTONUP)
++		event.type = ev_keyup;
++	else if (type == SDL_JOYBUTTONDOWN)
++		event.type = ev_keydown;
++	else
++		return;
++
++	if (evt.button >= NUMPS4BUTTONS)
++		return;
++	button = ps4ButtonToSRB2[evt.button];
++	if (button < 0 || button >= JOYBUTTONS)
++		return;
++
++	event.key += button;
++	event.x = event.y = 0;
++	event.repeated = false;
++	D_PostEvent(&event);
++}
++
++// A controller was signed in (every PS4 controller belongs to a user): give it to the first
++// player slot that has none. Same bookkeeping as sdl/i_video.c.
++static void Impl_HandleJoystickAdded(SDL_JoyDeviceEvent evt)
++{
++	SDL_Joystick *newjoy = SDL_JoystickOpen(evt.which);
++
++	CONS_Debug(DBG_GAMELOGIC, "Joystick device index %d added\n", evt.which + 1);
++
++	if (newjoy && (!JoyInfo.dev || !SDL_JoystickGetAttached(JoyInfo.dev))
++		&& JoyInfo2.dev != newjoy) // don't override a currently active device
++	{
++		cv_usejoystick.value = evt.which + 1;
++
++		if (JoyInfo2.dev)
++			cv_usejoystick2.value = I_GetJoystickDeviceIndex(JoyInfo2.dev) + 1;
++		else if (atoi(cv_usejoystick2.string) != JoyInfo.oldjoy
++				&& atoi(cv_usejoystick2.string) != cv_usejoystick.value)
++			cv_usejoystick2.value = atoi(cv_usejoystick2.string);
++		else if (atoi(cv_usejoystick.string) != JoyInfo.oldjoy
++				&& atoi(cv_usejoystick.string) != cv_usejoystick.value)
++			cv_usejoystick2.value = atoi(cv_usejoystick.string);
++		else // we tried...
++			cv_usejoystick2.value = 0;
++	}
++	else if (newjoy && (!JoyInfo2.dev || !SDL_JoystickGetAttached(JoyInfo2.dev))
++		&& JoyInfo.dev != newjoy) // don't override a currently active device
++	{
++		cv_usejoystick2.value = evt.which + 1;
++
++		if (JoyInfo.dev)
++			cv_usejoystick.value = I_GetJoystickDeviceIndex(JoyInfo.dev) + 1;
++		else if (atoi(cv_usejoystick.string) != JoyInfo2.oldjoy
++				&& atoi(cv_usejoystick.string) != cv_usejoystick2.value)
++			cv_usejoystick.value = atoi(cv_usejoystick.string);
++		else if (atoi(cv_usejoystick2.string) != JoyInfo2.oldjoy
++				&& atoi(cv_usejoystick2.string) != cv_usejoystick2.value)
++			cv_usejoystick.value = atoi(cv_usejoystick2.string);
++		else // we tried...
++			cv_usejoystick.value = 0;
++	}
++
++	// Was cv_usejoystick disabled in settings?
++	if (!strcmp(cv_usejoystick.string, "0") || !cv_usejoystick.value)
++		cv_usejoystick.value = 0;
++	else if (atoi(cv_usejoystick.string) <= I_NumJoys() // don't mess if we intentionally set higher than NumJoys
++		     && cv_usejoystick.value) // update the cvar ONLY if a device exists
++		CV_SetValue(&cv_usejoystick, cv_usejoystick.value);
++
++	if (!strcmp(cv_usejoystick2.string, "0") || !cv_usejoystick2.value)
++		cv_usejoystick2.value = 0;
++	else if (atoi(cv_usejoystick2.string) <= I_NumJoys() // don't mess if we intentionally set higher than NumJoys
++	         && cv_usejoystick2.value) // update the cvar ONLY if a device exists
++		CV_SetValue(&cv_usejoystick2, cv_usejoystick2.value);
++
++	// Update all joysticks' init states
++	I_InitJoystick();
++	I_InitJoystick2();
++
++	CONS_Debug(DBG_GAMELOGIC, "Joystick1 device index: %d\n", JoyInfo.oldjoy);
++	CONS_Debug(DBG_GAMELOGIC, "Joystick2 device index: %d\n", JoyInfo2.oldjoy);
++
++	// update the menu
++	if (currentMenu == &OP_JoystickSetDef)
++		M_SetupJoystickMenu(0);
++
++	if (JoyInfo.dev != newjoy && JoyInfo2.dev != newjoy)
++		SDL_JoystickClose(newjoy);
++}
++
++static void Impl_HandleJoystickRemoved(void)
++{
++	if (JoyInfo.dev && !SDL_JoystickGetAttached(JoyInfo.dev))
++	{
++		CONS_Debug(DBG_GAMELOGIC, "Joystick1 removed, device index: %d\n", JoyInfo.oldjoy);
++		I_ShutdownJoystick();
++	}
++
++	if (JoyInfo2.dev && !SDL_JoystickGetAttached(JoyInfo2.dev))
++	{
++		CONS_Debug(DBG_GAMELOGIC, "Joystick2 removed, device index: %d\n", JoyInfo2.oldjoy);
++		I_ShutdownJoystick2();
++	}
++
++	// Update the device indexes, because they likely changed
++	if (JoyInfo.dev)
++		cv_usejoystick.value = JoyInfo.oldjoy = I_GetJoystickDeviceIndex(JoyInfo.dev) + 1;
++	else if (atoi(cv_usejoystick.string) != JoyInfo2.oldjoy)
++		cv_usejoystick.value = atoi(cv_usejoystick.string);
++	else if (atoi(cv_usejoystick2.string) != JoyInfo2.oldjoy)
++		cv_usejoystick.value = atoi(cv_usejoystick2.string);
++	else // we tried...
++		cv_usejoystick.value = 0;
++
++	if (JoyInfo2.dev)
++		cv_usejoystick2.value = JoyInfo2.oldjoy = I_GetJoystickDeviceIndex(JoyInfo2.dev) + 1;
++	else if (atoi(cv_usejoystick2.string) != JoyInfo.oldjoy)
++		cv_usejoystick2.value = atoi(cv_usejoystick2.string);
++	else if (atoi(cv_usejoystick.string) != JoyInfo.oldjoy)
++		cv_usejoystick2.value = atoi(cv_usejoystick.string);
++	else // we tried...
++		cv_usejoystick2.value = 0;
++
++	// Was cv_usejoystick disabled in settings?
++	if (!strcmp(cv_usejoystick.string, "0"))
++		cv_usejoystick.value = 0;
++	else if (atoi(cv_usejoystick.string) <= I_NumJoys() // don't mess if we intentionally set higher than NumJoys
++			 && cv_usejoystick.value) // update the cvar ONLY if a device exists
++		CV_SetValue(&cv_usejoystick, cv_usejoystick.value);
++
++	if (!strcmp(cv_usejoystick2.string, "0"))
++		cv_usejoystick2.value = 0;
++	else if (atoi(cv_usejoystick2.string) <= I_NumJoys() // don't mess if we intentionally set higher than NumJoys
++			 && cv_usejoystick2.value) // update the cvar ONLY if a device exists
++		CV_SetValue(&cv_usejoystick2, cv_usejoystick2.value);
++
++	// update the menu
++	if (currentMenu == &OP_JoystickSetDef)
++		M_SetupJoystickMenu(0);
++}
++
++void I_GetEvent(void)
++{
++	SDL_Event evt;
++
++	if (!graphics_started)
++		return;
++
++	while (SDL_PollEvent(&evt))
++	{
++		switch (evt.type)
++		{
++			case SDL_JOYAXISMOTION:
++				Impl_HandleJoystickAxisEvent(evt.jaxis);
++				break;
++			case SDL_JOYBUTTONUP:
++			case SDL_JOYBUTTONDOWN:
++				Impl_HandleJoystickButtonEvent(evt.jbutton, evt.type);
++				break;
++			case SDL_JOYDEVICEADDED:
++				Impl_HandleJoystickAdded(evt.jdevice);
++				break;
++			case SDL_JOYDEVICEREMOVED:
++				Impl_HandleJoystickRemoved();
++				break;
++			case SDL_QUIT:
++				LUA_HookBool(true, HOOK(GameQuit));
++				I_Quit();
++				break;
++		}
++	}
++}
++
++// No mouse on PS4.
++void I_StartupMouse(void)
++{
++}
++
++void SDLforceUngrabMouse(void)
++{
++}
++
++void I_UpdateMouseGrab(void)
++{
++}
++
++void I_SetMouseGrab(boolean grab)
++{
++	(void)grab;
++}
++
++void I_GetCursorPosition(INT32 *x, INT32 *y)
++{
++	*x = *y = 0;
++}
++
++//
++// I_OsPolling
++//
++void I_OsPolling(void)
++{
++	if (consolevent)
++		I_GetConsoleEvents();
++	if (SDL_WasInit(SDL_INIT_JOYSTICK) == SDL_INIT_JOYSTICK)
++	{
++		SDL_JoystickUpdate();
++		I_GetJoystickEvents();
++		I_GetJoystick2Events();
++	}
++
++	I_GetEvent();
++
++	shiftdown = ctrldown = altdown = 0;
++	capslock = false;
++}
++
++//
++// Video
++//
++static void VID_Command_NumModes_f (void)
++{
++	CONS_Printf(M_GetText("%d video mode(s) available(s)\n"), VID_NumModes());
++}
++
++static void VID_Command_Info_f (void)
++{
++	CONS_Printf("VideoOut %dx%d, rendering %dx%d\n", PS4Video_OutputWidth(), PS4Video_OutputHeight(),
++		vid.width, vid.height);
++}
++
++static void VID_Command_ModeList_f(void)
++{
++	INT32 i;
++	for (i = 0; i < NUMVIDMODES; i++)
++		CONS_Printf("%2d: %dx%d\n", i, vidModes[i][0], vidModes[i][1]);
++}
++
++static void VID_Command_Mode_f (void)
++{
++	INT32 modenum;
++
++	if (COM_Argc()!= 2)
++	{
++		CONS_Printf(M_GetText("vid_mode <modenum> : set video mode, current video mode %i\n"), vid.modenum);
++		return;
++	}
++
++	modenum = atoi(COM_Argv(1));
++
++	if (modenum >= VID_NumModes())
++		CONS_Printf(M_GetText("Video mode not present\n"));
++	else
++		setmodeneeded = modenum+1; // request vid mode change
++}
++
++void I_UpdateNoBlit(void)
++{
++	// VideoOut keeps showing the last flipped frame.
++}
++
++//
++// I_FinishUpdate
++//
++void I_FinishUpdate(void)
++{
++	if (rendermode == render_none)
++		return;
++
++	SCR_CalculateFPS();
++
++	if (marathonmode)
++		SCR_DisplayMarathonInfo();
++
++	// draw captions if enabled
++	if (cv_closedcaptioning.value)
++		SCR_ClosedCaptions();
++
++	if (cv_ticrate.value)
++		SCR_DisplayTicRate();
++
++	if (cv_showping.value && netgame && consoleplayer != serverplayer)
++		SCR_DisplayLocalPing();
++
++	if (rendermode == render_soft && screens[0])
++		PS4Video_Present(screens[0], vid.width, vid.height, (INT32)vid.rowbytes, cv_vidwait.value != 0);
++}
++
++//
++// I_UpdateNoVsync
++//
++void I_UpdateNoVsync(void)
++{
++	INT32 real_vidwait = cv_vidwait.value;
++	cv_vidwait.value = 0;
++	I_FinishUpdate();
++	cv_vidwait.value = real_vidwait;
++}
++
++//
++// I_ReadScreen
++//
++void I_ReadScreen(UINT8 *scr)
++{
++	if (rendermode != render_soft)
++		I_Error ("I_ReadScreen: called while in non-software mode");
++	else
++		VID_BlitLinearScreen(screens[0], scr,
++			vid.width*vid.bpp, vid.height,
++			vid.rowbytes, vid.rowbytes);
++}
++
++//
++// I_SetPalette
++//
++void I_SetPalette(RGBA_t *palette)
++{
++	size_t i;
++	for (i=0; i<256; i++)
++		localPalette[i] = ((UINT32)palette[i].s.red << 16) | ((UINT32)palette[i].s.green << 8) | palette[i].s.blue;
++	PS4Video_SetPalette(localPalette);
++}
++
++INT32 VID_NumModes(void)
++{
++	return NUMVIDMODES;
++}
++
++const char *VID_GetModeName(INT32 modeNum)
++{
++	if (modeNum == -1)
++		return fallback_resolution_name;
++	if (modeNum < 0 || modeNum >= NUMVIDMODES)
++		return NULL;
++
++	snprintf(vidModeName[modeNum], sizeof vidModeName[modeNum], "%dx%d",
++		vidModes[modeNum][0], vidModes[modeNum][1]);
++	return vidModeName[modeNum];
++}
++
++INT32 VID_GetModeForSize(INT32 w, INT32 h)
++{
++	INT32 i;
++	for (i = 0; i < NUMVIDMODES; i++)
++	{
++		if (vidModes[i][0] == w && vidModes[i][1] == h)
++			return i;
++	}
++	return -1;
++}
++
++void VID_PrepareModeList(void)
++{
++	allow_fullscreen = true;
++}
++
++void VID_CheckGLLoaded(rendermode_t oldrender)
++{
++	(void)oldrender;
++}
++
++void VID_StartupOpenGL(void)
++{
++}
++
++static void Impl_VideoSetupBuffer(void)
++{
++	// Set up game's software render buffer
++	vid.rowbytes = vid.width * vid.bpp;
++	vid.direct = NULL;
++	if (vid.buffer)
++		free(vid.buffer);
++	vid.buffer = calloc(NUMSCREENS, vid.rowbytes*vid.height);
++	if (!vid.buffer)
++		I_Error("%s", M_GetText("Not enough memory for video buffer\n"));
++}
++
++boolean VID_CheckRenderer(void)
++{
++	boolean rendererchanged = false;
++
++	if (dedicated)
++		return false;
++
++	if (setrenderneeded)
++	{
++		// software only
++		rendererchanged = (rendermode != render_soft);
++		rendermode = render_soft;
++		setrenderneeded = 0;
++	}
++
++	Impl_VideoSetupBuffer();
++	SCR_SetDrawFuncs();
++	return rendererchanged;
++}
++
++INT32 VID_SetMode(INT32 modeNum)
++{
++	vid.recalc = 1;
++	vid.bpp = 1;
++
++	if (modeNum < 0)
++		modeNum = 0;
++	if (modeNum >= NUMVIDMODES)
++		modeNum = NUMVIDMODES-1;
++
++	vid.width = vidModes[modeNum][0];
++	vid.height = vidModes[modeNum][1];
++	vid.modenum = modeNum;
++
++	VID_CheckRenderer();
++	return SDL_TRUE;
++}
++
++void I_StartupGraphics(void)
++{
++	if (dedicated)
++	{
++		rendermode = render_none;
++		return;
++	}
++	if (graphics_started)
++		return;
++
++	COM_AddCommand ("vid_nummodes", VID_Command_NumModes_f, COM_LUA);
++	COM_AddCommand ("vid_info", VID_Command_Info_f, COM_LUA);
++	COM_AddCommand ("vid_modelist", VID_Command_ModeList_f, COM_LUA);
++	COM_AddCommand ("vid_mode", VID_Command_Mode_f, 0);
++	CV_RegisterVar (&cv_vidwait);
++
++	keyboard_started = true;
++
++	if (!PS4Video_Init())
++		I_Error("Couldn't start VideoOut");
++
++	rendermode = render_soft;
++	chosenrendermode = render_soft;
++
++	vid.width = BASEVIDWIDTH; // Default size for startup
++	vid.height = BASEVIDHEIGHT;
++	vid.recalc = true; // Set up the console stufff
++	vid.direct = NULL; // Maybe direct access?
++	vid.bpp = 1; // This is the game engine's Bpp
++	vid.WndParent = NULL; //For the window?
++
++	VID_SetMode(VID_GetModeForSize(BASEVIDWIDTH, BASEVIDHEIGHT));
++
++	graphics_started = true;
++}
++
++void I_ShutdownGraphics(void)
++{
++	const rendermode_t oldrendermode = rendermode;
++
++	rendermode = render_none;
++	if (oldrendermode == render_soft)
++	{
++		if (vid.buffer)
++			free(vid.buffer);
++		vid.buffer = NULL;
++	}
++
++	I_OutputMsg("I_ShutdownGraphics(): ");
++
++	// was graphics initialized anyway?
++	if (!graphics_started)
++	{
++		I_OutputMsg("graphics never started\n");
++		return;
++	}
++	graphics_started = false;
++	PS4Video_Shutdown();
++	I_OutputMsg("shut down\n");
++}
++
++UINT32 I_GetRefreshRate(void)
++{
++	return 60;
++}
+diff --git a/src/sdl/ps4/ps4_system.c b/src/sdl/ps4/ps4_system.c
+new file mode 100644
+index 0000000..10debe9
+--- /dev/null
++++ b/src/sdl/ps4/ps4_system.c
+@@ -0,0 +1,233 @@
++// SONIC ROBO BLAST 2 - PS4 port
++//-----------------------------------------------------------------------------
++// This program is free software distributed under the
++// terms of the GNU General Public License, version 2.
++// See the 'LICENSE' file for more details.
++//-----------------------------------------------------------------------------
++/// \file  ps4_system.c
++/// \brief PS4 startup: system modules, paths, kernel log.
++///
++/// Paths on the console:
++///   /data/srb2        config, saves, logs, addons; game data placed here overrides the pkg's
++///   /app0/assets      game data shipped in the pkg (srb2.pk3, zones.pk3, ...)
++
++#include <errno.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++// before the Orbis headers: they include <stdbool.h>, whose true/false macros break doomtype.h
++#include "../../doomdef.h"
++#include "../../doomstat.h"
++#include "../../g_game.h"
++#include "../../p_local.h"
++#include "ps4_system.h"
++
++#include <orbis/libkernel.h>
++#include <orbis/CommonDialog.h>
++#include <orbis/MsgDialog.h>
++#include <orbis/Sysmodule.h>
++#include <orbis/SystemService.h>
++
++#define USER_DIR "/data/srb2"
++#define PKG_ASSETS_DIR "/app0/assets"
++
++// sdl2-ps4 (video/ps4/SDL_ps4video.c): loads the SystemService, UserService, Pad and AudioOut
++// modules and initializes UserService, which its joystick and audio drivers need.
++extern int PS4_LoadModules(void);
++// port/ps4_crashlog.cpp: a line in /data/srb2/boot-trace.log
++extern void ps4_boot_trace(const char *stage);
++
++void PS4_Startup(void)
++{
++	struct stat st;
++	// Calling into a system library whose module isn't loaded kills the app silently (no signal,
++	// no crash.log). SDL's PS4_LoadModules covers SystemService, UserService, Pad and AudioOut.
++	static const struct { const char *name; uint32_t id; } modules[] = {
++		{"VideoOut", 0x80000022}, {"Net", 0x8000001C},
++	};
++	size_t i;
++
++	PS4_LoadModules();
++	for (i = 0; i < sizeof modules / sizeof modules[0]; i++)
++	{
++		const int32_t ret = sceSysmoduleLoadModuleInternal(modules[i].id);
++		if (ret != 0)
++		{
++			char line[96];
++			snprintf(line, sizeof line, "PS4_Startup: loading system module %s failed (%x)",
++				modules[i].name, (unsigned)ret);
++			ps4_boot_trace(line);
++		}
++	}
++	sceSystemServiceHideSplashScreen();
++
++	// d_main.c puts srb2home at $HOME/DEFAULTDIR (DEFAULTDIR is "srb2" on PS4)
++	setenv("HOME", "/data", 1);
++	mkdir(USER_DIR, 0777);
++
++	if (stat(USER_DIR "/srb2.pk3", &st) == 0)
++		setenv("SRB2WADDIR", USER_DIR, 1);
++	else
++		setenv("SRB2WADDIR", PKG_ASSETS_DIR, 1);
++
++	chdir(USER_DIR);
++	ps4_boot_trace(stat(USER_DIR "/srb2.pk3", &st) == 0
++		? "PS4_Startup: game data from " USER_DIR
++		: "PS4_Startup: game data from " PKG_ASSETS_DIR);
++}
++
++// musl's realpath() resolves through /proc/self/fd, which the PS4 doesn't have, so it always
++// failed (I_LocateWad then lost the data directory: "srb2.pk3 not found"). This one takes the
++// path lexically: made absolute against the working directory, "." and ".." resolved. There
++// are no symlinks to follow in /app0 or /data.
++char *realpath(const char *restrict path, char *restrict resolved)
++{
++	char buf[PATH_MAX];
++	char *out;
++	size_t len = 0;
++	const char *p = path;
++	struct stat st;
++
++	if (!path)
++	{
++		errno = EINVAL;
++		return NULL;
++	}
++	if (stat(path, &st) != 0)
++		return NULL; // errno from stat
++
++	if (path[0] != '/')
++	{
++		if (!getcwd(buf, sizeof buf))
++			strcpy(buf, USER_DIR); // PS4_Startup's chdir
++		len = strlen(buf);
++		while (len > 0 && buf[len-1] == '/')
++			len--;
++	}
++
++	while (*p)
++	{
++		const char *seg;
++		size_t seglen;
++
++		while (*p == '/')
++			p++;
++		seg = p;
++		while (*p && *p != '/')
++			p++;
++		seglen = (size_t)(p - seg);
++
++		if (seglen == 0 || (seglen == 1 && seg[0] == '.'))
++			continue;
++		if (seglen == 2 && seg[0] == '.' && seg[1] == '.')
++		{
++			while (len > 0 && buf[len-1] != '/')
++				len--;
++			if (len > 0)
++				len--; // the slash
++			continue;
++		}
++		if (len + 1 + seglen >= sizeof buf)
++		{
++			errno = ENAMETOOLONG;
++			return NULL;
++		}
++		buf[len++] = '/';
++		memcpy(buf + len, seg, seglen);
++		len += seglen;
++	}
++	if (len == 0)
++		buf[len++] = '/';
++	buf[len] = '\0';
++
++	out = resolved ? resolved : malloc(len + 1);
++	if (!out)
++	{
++		errno = ENOMEM;
++		return NULL;
++	}
++	memcpy(out, buf, len + 1);
++	return out;
++}
++
++void PS4_Log(const char *text)
++{
++	sceKernelDebugOutText(0, "%s", text);
++}
++
++// From the OpenOrbis dialogs sample: the dialog checks this magic number.
++static void MsgDialogParamInit(OrbisMsgDialogParam *param)
++{
++	memset(param, 0, sizeof *param);
++	param->baseParam.size = (uint32_t)sizeof param->baseParam;
++	param->baseParam.magic = (uint32_t)(ORBIS_COMMON_DIALOG_MAGIC_NUMBER + (uint64_t)&param->baseParam);
++	param->size = sizeof *param;
++}
++
++int PS4_ShowError(const char *title, const char *message)
++{
++	OrbisMsgDialogParam param;
++	OrbisMsgDialogUserMessageParam user;
++	char text[1024];
++
++	snprintf(text, sizeof text, "%s\n\n%s", title, message);
++	PS4_Log(text);
++	PS4_Log("\n");
++
++	if (sceSysmoduleLoadModule(ORBIS_SYSMODULE_MESSAGE_DIALOG) < 0)
++		return -1;
++	sceCommonDialogInitialize(); // fails harmlessly if it already was
++	if (sceMsgDialogInitialize() < 0)
++		return -1;
++
++	MsgDialogParamInit(&param);
++	param.mode = ORBIS_MSG_DIALOG_MODE_USER_MSG;
++	memset(&user, 0, sizeof user);
++	user.msg = text;
++	user.buttonType = ORBIS_MSG_DIALOG_BUTTON_TYPE_OK;
++	param.userMsgParam = &user;
++
++	if (sceMsgDialogOpen(&param) < 0)
++	{
++		sceMsgDialogTerminate();
++		return -1;
++	}
++	while (sceMsgDialogUpdateStatus() != ORBIS_COMMON_DIALOG_STATUS_FINISHED)
++		sceKernelUsleep(16000);
++	sceMsgDialogClose();
++	sceMsgDialogTerminate();
++	return 0;
++}
++
++// Called by the port's crash handler (port/ps4_crashlog.cpp) after it wrote the registers and
++// stacks: where the game was.
++void ps4_crash_guest_info(void);
++void ps4_crash_guest_info(void)
++{
++	char line[256];
++	int len;
++	const int fd = open(USER_DIR "/crash.log", O_WRONLY | O_CREAT | O_APPEND, 0666);
++
++	if (fd < 0)
++		return;
++	len = snprintf(line, sizeof line, "SRB2: gamestate %d, map %d (%s), leveltime %u, %s\n",
++		(int)gamestate, (int)gamemap,
++		(gamemap > 0 && gamemap <= NUMMAPS && mapheaderinfo[gamemap-1]) ? mapheaderinfo[gamemap-1]->lvlttl : "-",
++		(unsigned)leveltime, netgame ? "netgame" : (multiplayer ? "multiplayer" : "single player"));
++	if (len > 0)
++		write(fd, line, (size_t)len < sizeof line ? (size_t)len : sizeof line - 1);
++	if (players[consoleplayer].mo)
++	{
++		const mobj_t *mo = players[consoleplayer].mo;
++		len = snprintf(line, sizeof line, "SRB2: player 1 at %d, %d, %d (skin %d)\n",
++			mo->x >> FRACBITS, mo->y >> FRACBITS, mo->z >> FRACBITS, (int)players[consoleplayer].skin);
++		if (len > 0)
++			write(fd, line, (size_t)len < sizeof line ? (size_t)len : sizeof line - 1);
++	}
++	close(fd);
++}
+diff --git a/src/sdl/ps4/ps4_system.h b/src/sdl/ps4/ps4_system.h
+new file mode 100644
+index 0000000..7d61c17
+--- /dev/null
++++ b/src/sdl/ps4/ps4_system.h
+@@ -0,0 +1,22 @@
++// SONIC ROBO BLAST 2 - PS4 port
++//-----------------------------------------------------------------------------
++// This program is free software distributed under the
++// terms of the GNU General Public License, version 2.
++// See the 'LICENSE' file for more details.
++//-----------------------------------------------------------------------------
++/// \file  ps4_system.h
++/// \brief PS4 startup: system modules, paths, kernel log.
++
++#ifndef __PS4_SYSTEM__
++#define __PS4_SYSTEM__
++
++/// Loads the system modules and sets HOME / SRB2WADDIR; call first thing in main().
++void PS4_Startup(void);
++
++/// Writes to the kernel log (klog), readable over the network with GoldHEN.
++void PS4_Log(const char *text);
++
++/// Shows a fatal error in a system message dialog and waits for OK. Returns 0 if shown.
++int PS4_ShowError(const char *title, const char *message);
++
++#endif
+diff --git a/src/sdl/ps4/ps4_video.c b/src/sdl/ps4/ps4_video.c
+new file mode 100644
+index 0000000..fc42b48
+--- /dev/null
++++ b/src/sdl/ps4/ps4_video.c
+@@ -0,0 +1,271 @@
++// SONIC ROBO BLAST 2 - PS4 port
++//-----------------------------------------------------------------------------
++// This program is free software distributed under the
++// terms of the GNU General Public License, version 2.
++// See the 'LICENSE' file for more details.
++//-----------------------------------------------------------------------------
++/// \file  ps4_video.c
++/// \brief Presents the software renderer's 8-bit frame through VideoOut.
++///
++/// The display buffers live in write-combined direct memory: they are only ever written,
++/// whole rows at a time, from a cached row that holds the palette-converted, horizontally
++/// scaled source row.
++
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <orbis/libkernel.h>
++#include <orbis/VideoOut.h>
++
++#include "../../doomdef.h"
++#include "../../i_system.h"
++#include "ps4_video.h"
++
++#define NUM_BUFFERS 3
++#define DMEM_ALIGN 0x200000
++#define DMEM_TYPE_WC_GARLIC 3
++#define PROT_CPU_GPU_RW 0x33
++#define PIXEL_FORMAT_A8R8G8B8_SRGB 0x80000000
++#define TILING_LINEAR 1
++#define FLIP_VSYNC 1
++#define FLIP_IMMEDIATE 2
++#define VIDEO_USER_SYSTEM 0xFF
++#define VIDEO_BUS_MAIN 0
++#define MAX_OUT_W 1920 // a 4K output scales a 1080p buffer itself
++#define MAX_OUT_H 1080
++
++static int32_t handle = -1;
++static OrbisKernelEqueue flipqueue;
++static off_t dmem_off;
++static size_t dmem_size;
++static void *dmem;
++static UINT32 *buffers[NUM_BUFFERS];
++static INT64 buffer_frame[NUM_BUFFERS]; // flip argument each buffer was last submitted with
++static UINT32 buffer_layout[NUM_BUFFERS]; // layout the buffer's black bars were cleared for
++static INT32 next_buffer;
++static INT64 frame;
++
++static INT32 out_w = 1920, out_h = 1080;
++static UINT32 palette[256];
++
++// where the frame lands in the output buffer
++static UINT32 layout_gen;
++static INT32 src_w, src_h, dst_x, dst_y, dst_w, dst_h;
++static UINT16 *xmap; // source column of each output column
++static UINT32 *rowbuf; // one output row, in cached memory
++
++// port/ps4_crashlog.cpp: a line in /data/srb2/boot-trace.log
++extern void ps4_boot_trace(const char *stage);
++
++// To boot-trace.log (survives a silent kill) and the console log.
++static void Trace(const char *fmt, ...)
++{
++	char line[160];
++	va_list args;
++	va_start(args, fmt);
++	vsnprintf(line, sizeof line, fmt, args);
++	va_end(args);
++	ps4_boot_trace(line);
++	I_OutputMsg("%s\n", line);
++}
++
++boolean PS4Video_Init(void)
++{
++	OrbisVideoOutResolutionStatus status;
++	OrbisVideoOutBufferAttribute attr;
++	size_t fbsize;
++	int32_t ret;
++	INT32 i;
++
++	handle = sceVideoOutOpen(VIDEO_USER_SYSTEM, VIDEO_BUS_MAIN, 0, NULL);
++	if (handle < 0)
++	{
++		Trace("PS4Video_Init: sceVideoOutOpen failed (%x)", (unsigned)handle);
++		return false;
++	}
++
++	memset(&status, 0, sizeof status);
++	ret = sceVideoOutGetResolutionStatus(handle, &status);
++	if (ret == 0 && status.width && status.height)
++	{
++		out_w = status.width;
++		out_h = status.height;
++	}
++	Trace("PS4Video_Init: VideoOut open, output %ux%u (%x)", status.width, status.height, (unsigned)ret);
++	if (out_w > MAX_OUT_W || out_h > MAX_OUT_H)
++	{
++		out_w = MAX_OUT_W;
++		out_h = MAX_OUT_H;
++	}
++
++	// VideoOut wants each display buffer 2 MiB aligned
++	fbsize = ((size_t)out_w * out_h * 4 + DMEM_ALIGN - 1) & ~(size_t)(DMEM_ALIGN - 1);
++	dmem_size = fbsize * NUM_BUFFERS;
++	ret = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), dmem_size, DMEM_ALIGN,
++		DMEM_TYPE_WC_GARLIC, &dmem_off);
++	if (ret < 0)
++	{
++		Trace("PS4Video_Init: can't allocate %zu bytes of direct memory (%x)", dmem_size, (unsigned)ret);
++		return false;
++	}
++	ret = sceKernelMapDirectMemory(&dmem, dmem_size, PROT_CPU_GPU_RW, 0, dmem_off, DMEM_ALIGN);
++	if (ret < 0)
++	{
++		Trace("PS4Video_Init: can't map direct memory (%x)", (unsigned)ret);
++		sceKernelReleaseDirectMemory(dmem_off, dmem_size);
++		return false;
++	}
++
++	for (i = 0; i < NUM_BUFFERS; i++)
++	{
++		buffers[i] = (UINT32 *)((UINT8 *)dmem + fbsize * i);
++		memset(buffers[i], 0, fbsize);
++		buffer_frame[i] = 0;
++		buffer_layout[i] = 0;
++	}
++
++	sceVideoOutSetBufferAttribute(&attr, PIXEL_FORMAT_A8R8G8B8_SRGB, TILING_LINEAR, 0,
++		out_w, out_h, out_w);
++	ret = sceVideoOutRegisterBuffers(handle, 0, (void * const *)buffers, NUM_BUFFERS, &attr);
++	if (ret < 0) // >= 0: the buffer set's ID
++	{
++		Trace("PS4Video_Init: sceVideoOutRegisterBuffers failed (%x)", (unsigned)ret);
++		return false;
++	}
++
++	sceKernelCreateEqueue(&flipqueue, "srb2 flip");
++	sceVideoOutAddFlipEvent(flipqueue, handle, NULL);
++	sceVideoOutSetFlipRate(handle, 0); // 60 Hz
++
++	Trace("PS4Video_Init: %dx%d, %d buffers of %zu KiB at %p", out_w, out_h, NUM_BUFFERS, fbsize / 1024, dmem);
++	return true;
++}
++
++void PS4Video_Shutdown(void)
++{
++	if (handle < 0)
++		return;
++	sceVideoOutClose(handle);
++	handle = -1;
++	sceKernelDeleteEqueue(flipqueue);
++	sceKernelReleaseDirectMemory(dmem_off, dmem_size);
++	dmem = NULL;
++	free(xmap);
++	free(rowbuf);
++	xmap = NULL;
++	rowbuf = NULL;
++	src_w = src_h = 0;
++}
++
++INT32 PS4Video_OutputWidth(void)
++{
++	return out_w;
++}
++
++INT32 PS4Video_OutputHeight(void)
++{
++	return out_h;
++}
++
++void PS4Video_SetPalette(const UINT32 *rgb)
++{
++	INT32 i;
++	for (i = 0; i < 256; i++)
++		palette[i] = 0xFF000000u | (rgb[i] & 0xFFFFFFu);
++}
++
++// Waits until the buffer is no longer on screen: the frame submitted after it has flipped.
++static void WaitBufferFree(INT32 idx)
++{
++	OrbisVideoOutFlipStatus status;
++	OrbisKernelEvent ev;
++	int count;
++
++	if (!buffer_frame[idx])
++		return;
++	for (;;)
++	{
++		if (sceVideoOutGetFlipStatus(handle, &status) != 0 || status.flipArg > buffer_frame[idx])
++			return;
++		if (sceKernelWaitEqueue(flipqueue, &ev, 1, &count, NULL) != 0)
++			return;
++	}
++}
++
++// The largest rectangle with the frame's aspect ratio (square pixels), centered.
++static void UpdateLayout(INT32 width, INT32 height)
++{
++	INT32 x;
++
++	if (width == src_w && height == src_h)
++		return;
++
++	if ((INT64)out_w * height <= (INT64)out_h * width)
++	{
++		dst_w = out_w;
++		dst_h = (INT32)((INT64)out_w * height / width);
++	}
++	else
++	{
++		dst_h = out_h;
++		dst_w = (INT32)((INT64)out_h * width / height);
++	}
++	dst_x = (out_w - dst_w) / 2;
++	dst_y = (out_h - dst_h) / 2;
++
++	xmap = realloc(xmap, dst_w * sizeof *xmap);
++	rowbuf = realloc(rowbuf, dst_w * sizeof *rowbuf);
++	if (!xmap || !rowbuf)
++		I_Error("PS4Video: out of memory");
++	for (x = 0; x < dst_w; x++)
++		xmap[x] = (UINT16)((INT64)x * width / dst_w);
++
++	src_w = width;
++	src_h = height;
++	layout_gen++;
++}
++
++void PS4Video_Present(const UINT8 *src, INT32 width, INT32 height, INT32 pitch, boolean vsync)
++{
++	const INT32 idx = next_buffer;
++	UINT32 *fb, *dst;
++	INT32 x, y, sy, prev_sy = -1;
++
++	if (handle < 0 || !src || width <= 0 || height <= 0)
++		return;
++
++	WaitBufferFree(idx);
++	UpdateLayout(width, height);
++
++	fb = buffers[idx];
++	if (buffer_layout[idx] != layout_gen)
++	{
++		memset(fb, 0, (size_t)out_w * out_h * 4); // black bars
++		buffer_layout[idx] = layout_gen;
++	}
++
++	dst = fb + (size_t)dst_y * out_w + dst_x;
++	for (y = 0; y < dst_h; y++, dst += out_w)
++	{
++		sy = (INT32)((INT64)y * height / dst_h);
++		if (sy != prev_sy)
++		{
++			const UINT8 *s = src + (size_t)sy * pitch;
++			for (x = 0; x < dst_w; x++)
++				rowbuf[x] = palette[s[xmap[x]]];
++			prev_sy = sy;
++		}
++		memcpy(dst, rowbuf, (size_t)dst_w * 4);
++	}
++
++	frame++;
++	{
++		const int32_t ret = sceVideoOutSubmitFlip(handle, idx, vsync ? FLIP_VSYNC : FLIP_IMMEDIATE, frame);
++		if (ret == 0)
++			buffer_frame[idx] = frame;
++		if (frame == 1 || (ret != 0 && frame < 100))
++			Trace("PS4Video_Present: frame %lld (%dx%d) flip %x", (long long)frame, width, height, (unsigned)ret);
++	}
++	next_buffer = (idx + 1) % NUM_BUFFERS;
++}
+diff --git a/src/sdl/ps4/ps4_video.h b/src/sdl/ps4/ps4_video.h
+new file mode 100644
+index 0000000..07abecf
+--- /dev/null
++++ b/src/sdl/ps4/ps4_video.h
+@@ -0,0 +1,30 @@
++// SONIC ROBO BLAST 2 - PS4 port
++//-----------------------------------------------------------------------------
++// This program is free software distributed under the
++// terms of the GNU General Public License, version 2.
++// See the 'LICENSE' file for more details.
++//-----------------------------------------------------------------------------
++/// \file  ps4_video.h
++/// \brief Presents the software renderer's 8-bit frame through VideoOut.
++
++#ifndef __PS4_VIDEO__
++#define __PS4_VIDEO__
++
++#include "../../doomtype.h"
++
++/// Opens VideoOut at the console's output resolution and registers the display buffers.
++boolean PS4Video_Init(void);
++void PS4Video_Shutdown(void);
++
++/// Output resolution (what the frame is scaled to).
++INT32 PS4Video_OutputWidth(void);
++INT32 PS4Video_OutputHeight(void);
++
++/// Sets the 256-color palette used by PS4Video_Present (0xRRGGBB entries).
++void PS4Video_SetPalette(const UINT32 *rgb);
++
++/// Scales an 8-bit indexed frame to the output (aspect kept, black bars) and flips.
++/// vsync: wait for vertical blank instead of flipping right away.
++void PS4Video_Present(const UINT8 *src, INT32 width, INT32 height, INT32 pitch, boolean vsync);
++
++#endif
