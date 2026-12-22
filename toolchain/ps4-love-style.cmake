@@ -95,6 +95,9 @@ string(APPEND CMAKE_EXE_LINKER_FLAGS " --wrap=mmap")
 string(APPEND CMAKE_EXE_LINKER_FLAGS " --wrap=clock_gettime")
 # New threads on all of the app's cores, not just their creator's (port/ps4_runtime.cpp).
 string(APPEND CMAKE_EXE_LINKER_FLAGS " --wrap=pthread_create")
+# exit() and a return from main ask the shell to close the app (port/ps4_runtime.cpp): a raw
+# process exit is a crash to the PS4.
+string(APPEND CMAKE_EXE_LINKER_FLAGS " --wrap=exit")
 
 # Program authority ID. SRB2 doesn't use Piglet (which only gives a display to processes with a
 # system authority ID, e.g. RetroArch for PS4's 0x3100000000000002), so the OpenOrbis default.

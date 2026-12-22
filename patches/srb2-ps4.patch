@@ -63,6 +63,125 @@ index 1c186ae..e1a7668 100644
  consvar_t cv_deadzone2 = CVAR_INIT ("joy_deadzone2", "0.125", CV_FLOAT|CV_SAVE, zerotoone_cons_t, NULL);
  consvar_t cv_digitaldeadzone2 = CVAR_INIT ("joy_digdeadzone2", "0.25", CV_FLOAT|CV_SAVE, zerotoone_cons_t, NULL);
  
+diff --git a/src/m_menu.c b/src/m_menu.c
+index 37d191a..572a613 100644
+--- a/src/m_menu.c
++++ b/src/m_menu.c
+@@ -3227,50 +3227,92 @@ boolean M_Responder(event_t *ev)
+ 					case KEY_HAT1 + 3:
+ 						ch = KEY_RIGHTARROW;
+ 						break;
++#ifdef __PS4__
++					// PS4: the second controller works the menus too
++					case KEY_2JOY1:
++						ch = KEY_ENTER;
++						break;
++					case KEY_2JOY1 + 3:
++						ch = 'n';
++						break;
++					case KEY_2JOY1 + 1:
++						ch = KEY_ESCAPE;
++						break;
++					case KEY_2JOY1 + 2:
++						ch = KEY_BACKSPACE;
++						break;
++					case KEY_2HAT1:
++						ch = KEY_UPARROW;
++						break;
++					case KEY_2HAT1 + 1:
++						ch = KEY_DOWNARROW;
++						break;
++					case KEY_2HAT1 + 2:
++						ch = KEY_LEFTARROW;
++						break;
++					case KEY_2HAT1 + 3:
++						ch = KEY_RIGHTARROW;
++						break;
++#endif
+ 				}
+ 			}
+ 		}
++#ifdef __PS4__
++		else if ((ev->type == ev_joystick || ev->type == ev_joystick2) && ev->key == 0 && joywait < I_GetTime())
++#else
+ 		else if (ev->type == ev_joystick  && ev->key == 0 && joywait < I_GetTime())
++#endif
+ 		{
+ 			const INT32 jdeadzone = (JOYAXISRANGE * cv_digitaldeadzone.value) / FRACUNIT;
++#ifdef __PS4__
++			// each controller's stick keeps its own previous position
++			static INT32 pjoy2x = 0, pjoy2y = 0;
++			INT32 *prevx = (ev->type == ev_joystick2) ? &pjoy2x : &pjoyx;
++			INT32 *prevy = (ev->type == ev_joystick2) ? &pjoy2y : &pjoyy;
++			const boolean gamepadstyle = (ev->type == ev_joystick2) ? Joystick2.bGamepadStyle : Joystick.bGamepadStyle;
++#else
++			INT32 *prevx = &pjoyx;
++			INT32 *prevy = &pjoyy;
++			const boolean gamepadstyle = Joystick.bGamepadStyle;
++#endif
+ 			if (ev->y != INT32_MAX)
+ 			{
+-				if (Joystick.bGamepadStyle || abs(ev->y) > jdeadzone)
++				if (gamepadstyle || abs(ev->y) > jdeadzone)
+ 				{
+-					if (ev->y < 0 && pjoyy >= 0)
++					if (ev->y < 0 && *prevy >= 0)
+ 					{
+ 						ch = KEY_UPARROW;
+ 						joywait = I_GetTime() + NEWTICRATE/7;
+ 					}
+-					else if (ev->y > 0 && pjoyy <= 0)
++					else if (ev->y > 0 && *prevy <= 0)
+ 					{
+ 						ch = KEY_DOWNARROW;
+ 						joywait = I_GetTime() + NEWTICRATE/7;
+ 					}
+-					pjoyy = ev->y;
++					*prevy = ev->y;
+ 				}
+ 				else
+-					pjoyy = 0;
++					*prevy = 0;
+ 			}
+ 
+ 			if (ev->x != INT32_MAX)
+ 			{
+-				if (Joystick.bGamepadStyle || abs(ev->x) > jdeadzone)
++				if (gamepadstyle || abs(ev->x) > jdeadzone)
+ 				{
+-					if (ev->x < 0 && pjoyx >= 0)
++					if (ev->x < 0 && *prevx >= 0)
+ 					{
+ 						ch = KEY_LEFTARROW;
+ 						joywait = I_GetTime() + NEWTICRATE/17;
+ 					}
+-					else if (ev->x > 0 && pjoyx <= 0)
++					else if (ev->x > 0 && *prevx <= 0)
+ 					{
+ 						ch = KEY_RIGHTARROW;
+ 						joywait = I_GetTime() + NEWTICRATE/17;
+ 					}
+-					pjoyx = ev->x;
++					*prevx = ev->x;
+ 				}
+ 				else
+-					pjoyx = 0;
++					*prevx = 0;
+ 			}
+ 		}
+ 		else if (ev->type == ev_mouse && mousewait < I_GetTime())
+@@ -3313,6 +3355,11 @@ boolean M_Responder(event_t *ev)
+ 		return false;
+ 	else if (ev->type != ev_text && (ch == gamecontrol[GC_SYSTEMMENU][0] || ch == gamecontrol[GC_SYSTEMMENU][1])) // allow remappable ESC key
+ 		ch = KEY_ESCAPE;
++#ifdef __PS4__
++	// the second controller's Options button opens/closes the menu like the first one's
++	else if (ev->type == ev_keydown && ch == KEY_2JOY1 + 7)
++		ch = KEY_ESCAPE;
++#endif
+ 
+ 	// F-Keys
+ 	if (!menuactive)
 diff --git a/src/screen.c b/src/screen.c
 index dc77a9a..a1146a2 100644
 --- a/src/screen.c
@@ -241,10 +360,10 @@ index b2396e2..0cabd6b 100644
  
 diff --git a/src/sdl/ps4/i_video_ps4.c b/src/sdl/ps4/i_video_ps4.c
 new file mode 100644
-index 0000000..f25087b
+index 0000000..ae933bc
 --- /dev/null
 +++ b/src/sdl/ps4/i_video_ps4.c
-@@ -0,0 +1,662 @@
+@@ -0,0 +1,686 @@
 +// SONIC ROBO BLAST 2 - PS4 port
 +//-----------------------------------------------------------------------------
 +// Copyright (C) 1993-1996 by id Software, Inc.
@@ -624,6 +743,29 @@ index 0000000..f25087b
 +	*x = *y = 0;
 +}
 +
++// The light bar tells the players which controller is whose: player 1 blue (Sonic), player 2
++// orange (Tails). Set whenever the assignment changes (hotplug, or the controller menu).
++static void UpdatePadLights(void)
++{
++	// instance IDs, not pointers: SDL never reuses an ID, a freed joystick's memory may be
++	static SDL_JoystickID lit[2] = {-1, -1};
++	const SDL_JoystickID id1 = JoyInfo.dev ? SDL_JoystickInstanceID(JoyInfo.dev) : -1;
++	const SDL_JoystickID id2 = JoyInfo2.dev ? SDL_JoystickInstanceID(JoyInfo2.dev) : -1;
++
++	if (id1 != lit[0])
++	{
++		lit[0] = id1;
++		if (id1 >= 0)
++			SDL_JoystickSetLED(JoyInfo.dev, 0, 64, 255);
++	}
++	if (id2 != lit[1])
++	{
++		lit[1] = id2;
++		if (id2 >= 0)
++			SDL_JoystickSetLED(JoyInfo2.dev, 255, 96, 0);
++	}
++}
++
 +//
 +// I_OsPolling
 +//
@@ -639,6 +781,7 @@ index 0000000..f25087b
 +	}
 +
 +	I_GetEvent();
++	UpdatePadLights();
 +
 +	shiftdown = ctrldown = altdown = 0;
 +	capslock = false;
@@ -1176,10 +1319,10 @@ index 0000000..7d61c17
 +#endif
 diff --git a/src/sdl/ps4/ps4_video.c b/src/sdl/ps4/ps4_video.c
 new file mode 100644
-index 0000000..fc42b48
+index 0000000..9685f37
 --- /dev/null
 +++ b/src/sdl/ps4/ps4_video.c
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,270 @@
 +// SONIC ROBO BLAST 2 - PS4 port
 +//-----------------------------------------------------------------------------
 +// This program is free software distributed under the
@@ -1324,15 +1467,14 @@ index 0000000..fc42b48
 +	return true;
 +}
 +
++// Only called on the way out (I_Quit, I_Error). VideoOut stays open and its buffers mapped: a flip
++// may still be pending on them, and releasing display memory the GPU has mapped is unsafe. The
++// system reclaims both when the shell closes the app. The error dialog also needs the open output.
 +void PS4Video_Shutdown(void)
 +{
 +	if (handle < 0)
 +		return;
-+	sceVideoOutClose(handle);
-+	handle = -1;
-+	sceKernelDeleteEqueue(flipqueue);
-+	sceKernelReleaseDirectMemory(dmem_off, dmem_size);
-+	dmem = NULL;
++	handle = -1; // no more frames
 +	free(xmap);
 +	free(rowbuf);
 +	xmap = NULL;

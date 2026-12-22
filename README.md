@@ -18,7 +18,8 @@ characters are trademarks of SEGA. SRB2 and this port are GPL-2.0 (see LICENSE).
 - Graphics: SRB2's software renderer, scaled (square pixels, black bars) into VideoOut buffers.
   No SDL video: its PS4 driver needs Piglet's runtime shader compiler, which retail consoles lack.
 - Input: DualShock 4 through SDL's PS4 joystick driver (ScePad), one controller per signed-in user,
-  hotplug; players 1 and 2. Buttons are remapped to the XInput numbering SRB2's defaults expect.
+  hotplug; players 1 and 2 (split screen, or player 2 as Tails). Buttons are remapped to the
+  XInput numbering SRB2's defaults expect.
 - Audio: SDL2_mixer (OGG, MOD/XM, MP3, FLAC) on SDL's PS4 audio driver (sceAudioOut, 48 kHz).
 - Runtime (port/, from DeCast-S4 / love-ps4): dlmalloc heap in system flexible memory instead of
   the OpenOrbis libc heap (which can't initialize on retail consoles), crash log, linker script
@@ -42,7 +43,21 @@ characters are trademarks of SEGA. SRB2 and this port are GPL-2.0 (see LICENSE).
 | Options | pause menu | |
 | Touchpad click | screenshot | |
 
-Everything is rebindable in Options > Controls.
+Everything is rebindable in Options > Player 1 Controls... / Player 2 Controls....
+
+## Two players
+
+On PS4 every controller belongs to a signed-in user, so turn on the second controller and pick a
+user (or a guest) for it when the console asks; that can happen before or during the game. The
+first controller becomes player 1 (blue light bar), the second player 2 (orange light bar), with
+the same button layout.
+
+- **Multiplayer > Splitscreen...**: split screen, each player with their own controller
+  (Multiplayer > Player 2... sets up player 2's name, character and color).
+- **Sonic & Tails** (1 Player, character select): player 2 takes over the Tails bot as soon as
+  they touch their controller; Tails goes back to the computer when he respawns.
+
+Either controller can open the pause menu (Options) and work the menus.
 
 ## On the console
 

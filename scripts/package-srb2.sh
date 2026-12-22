@@ -15,7 +15,7 @@ EBOOT="$BUILD/src/SRB2SDL2_eboot/eboot.bin"
 OELF="$BUILD/src/SRB2SDL2_eboot/SRB2SDL2.oelf"
 ASSETS="${SRB2_ASSETS:-$PS4_BUILD_ROOT/assets}"
 VERSION="${SRB2_VERSION:-01.00}"
-HOST="ftp://${PS4_HOST:-192.168.0.90}:${PS4_FTP_PORT:-2121}"
+HOST="ftp://${PS4_HOST:-192.168.0.137}:${PS4_FTP_PORT:-2121}"
 
 [ -f "$EBOOT" ] || { echo "missing $EBOOT: build first" >&2; exit 1; }
 [[ "$VERSION" =~ ^[0-9][0-9]\.[0-9][0-9]$ ]] || { echo "version must look like 01.00" >&2; exit 1; }
@@ -44,6 +44,18 @@ mkdir -p "$PS4_BUILD_ROOT/oelf"
 cp "$OELF" "$PS4_BUILD_ROOT/oelf/v$VERSION.oelf"
 cp "$ELF" "$PS4_BUILD_ROOT/oelf/v$VERSION.elf"
 if [ "${1:-}" = upload ]; then
-    curl -sS -T "$PKG" "$HOST/data/pkg/"
-    echo "uploaded $(basename "$PKG")"
+    # versioned name, like the other projects' uploads (prune_build_pkgs.py --ps4 groups by it)
+    NAME="SRB2-PS4-v$VERSION.pkg"
+    curl -sS -T "$PKG" "$HOST/data/pkg/$NAME"
+    # readback: the console's copy must match byte for byte before anything older is removed
+    BACK="$(mktemp)"
+    curl -sS -o "$BACK" "$HOST/data/pkg/$NAME"
+    if cmp -s "$PKG" "$BACK"; then
+        echo "uploaded /data/pkg/$NAME (readback verified, $(stat -c %s "$BACK") bytes)"
+    else
+        echo "readback of /data/pkg/$NAME does NOT match the local pkg" >&2
+        rm -f "$BACK"
+        exit 1
+    fi
+    rm -f "$BACK"
 fi

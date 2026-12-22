@@ -22,6 +22,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <atomic>
 #include <sys/types.h>
@@ -765,6 +766,31 @@ int __cxa_thread_atexit_impl(void (*dtor)(void*), void* obj, void* /*dso_symbol*
     entry->next = static_cast<ThreadDtor*>(pthread_getspecific(g_threadDtorKey));
     pthread_setspecific(g_threadDtorKey, entry);
     return 0;
+}
+
+// Ending the app (from ps4-kit's runtime). A PS4 app must not end by returning from main or calling
+// exit(): the raw process exit looks like a crash to the system, and the teardown before it runs
+// with VideoOut still up. Ask the shell to close the app instead; it then ends the process.
+// --wrap=exit (toolchain/ps4-love-style.cmake) brings explicit exit() calls and a return from main
+// (libc's __libc_start_main calls exit) here.
+int sceSystemServiceLoadExec(const char* path, const char* argv[]);
+
+__attribute__((noreturn)) void __wrap_exit(int status) {
+    char line[64];
+    snprintf(line, sizeof(line), "exit(%d): asking the shell to close the app", status);
+    ps4_boot_trace(line);
+    fflush(nullptr);  // the logs' last lines
+    const int result = sceSystemServiceLoadExec("exit", nullptr);
+    if (result != 0) {
+        snprintf(line, sizeof(line), "exit: sceSystemServiceLoadExec failed (%x)", static_cast<unsigned>(result));
+        ps4_boot_trace(line);
+    }
+    // The shell ends the process within moments; until it does, nothing else may run teardown.
+    for (int i = 0; i < 100; i++) {
+        struct timespec ts = {0, 100000000};
+        nanosleep(&ts, nullptr);
+    }
+    _exit(status);  // the shell never came
 }
 
 // Diagnostics.
